@@ -1,4 +1,4 @@
-import { previewOffer, type CartState, type PricingSettings } from '@ravin-sales/domain';
+import { previewOffer, priceCart, type CartState, type PricingSettings } from '@ravin-sales/domain';
 import { Icon } from '../../components/Icon.tsx';
 import { Price } from '../../components/Price.tsx';
 import { Sheet } from '../../components/Sheet.tsx';
@@ -10,7 +10,6 @@ interface OffersSheetProps {
   readonly cart: CartState;
   readonly offers: readonly ConfigOffer[];
   readonly pricing: PricingSettings;
-  readonly total: number;
   readonly onApply: (offer: ConfigOffer) => void;
   readonly onRemove: (offerId: string) => void;
   readonly onClose: () => void;
@@ -20,19 +19,26 @@ export const freeQty = (offer: { readonly buyQty: number; readonly payQty: numbe
 
 /**
  * Every offer running today, each with what the customer would pay with it, so the seller chooses
- * with the customer. Several offers can be applied to one sale: each takes pieces the others have
- * not taken (e.g. 2+3 on five pieces and 1+1 on two more).
+ * with the customer. One offer per invoice: choosing another one replaces the current offer.
  */
-export function OffersSheet({ cart, offers, pricing, total, onApply, onRemove, onClose }: OffersSheetProps) {
+export function OffersSheet({ cart, offers, pricing, onApply, onRemove, onClose }: OffersSheetProps) {
   const { t } = useI18n();
   const money = (amount: number) => `${formatMoney(amount)} ${t.currency}`;
+  const withoutOffers = priceCart(cart.units, pricing, []).totals.total;
+  const previews = new Map(offers.map((offer) => [offer.id, previewOffer(cart.units, pricing, [], offer)]));
+  const best = [...previews.entries()]
+    .flatMap(([id, preview]) =>
+      preview.applicable && preview.customerSaving > 0 ? [{ id, total: preview.withOffer }] : [],
+    )
+    .sort((a, b) => a.total - b.total)[0]?.id;
+  const current = cart.offers[0] ?? null;
 
   return (
     <Sheet
       title={t.offers}
       subtitle={
         <span>
-          {t.offersNow} <Price amount={total} className="font-semibold text-fg" />
+          {t.offersWithout} <Price amount={withoutOffers} className="font-semibold text-fg" />
         </span>
       }
       closeLabel={t.done}
@@ -40,8 +46,8 @@ export function OffersSheet({ cart, offers, pricing, total, onApply, onRemove, o
     >
       <ul className="flex flex-col gap-2.5 pb-2">
         {offers.map((offer) => {
-          const applied = cart.offers.find((application) => application.offer.id === offer.id) ?? null;
-          const preview = previewOffer(cart.units, pricing, cart.offers, offer);
+          const applied = current?.offer.id === offer.id ? current : null;
+          const preview = previews.get(offer.id)!;
           const newerPieces =
             applied !== null && cart.units.some((unit) => unit.discountable && unit.seq > applied.appliedAtSeq);
           return (
@@ -61,10 +67,14 @@ export function OffersSheet({ cart, offers, pricing, total, onApply, onRemove, o
                     <Icon name="check" className="h-3.5 w-3.5" />
                     {t.offerApplied}
                   </span>
+                ) : best === offer.id ? (
+                  <span className="rounded-full bg-free px-2.5 py-1 text-xs font-semibold text-white">
+                    {t.offerBest}
+                  </span>
                 ) : null}
               </div>
 
-              {!applied && preview.applicable ? (
+              {preview.applicable ? (
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm text-muted">{t.offerWith}</span>
                   <span className="text-end">
@@ -92,7 +102,7 @@ export function OffersSheet({ cart, offers, pricing, total, onApply, onRemove, o
                     onClick={() => onApply(offer)}
                     className="press h-12 flex-1 rounded-xl bg-primary font-semibold text-primary-fg shadow-card"
                   >
-                    {t.applyOffer}
+                    {current ? t.switchOffer : t.applyOffer}
                   </button>
                 ) : null}
                 {applied && newerPieces && preview.applicable ? (

@@ -5,7 +5,7 @@ import { fromPounds, toPounds } from '../src/money.ts';
 import type { Offer } from '../src/offer.ts';
 import { createOfferApplication, previewOffer, priceCart } from '../src/pricing.ts';
 
-// The stores' real setup: no regular discount, two offers running together.
+// The stores' real setup: no regular discount, two offers running; one offer per invoice.
 const SETTINGS = { defaultDiscountPercent: 0 };
 const ONE_PLUS_ONE: Offer = { id: 'offer-1p1', code: 'P1F1', name: '1+1', buyQty: 2, payQty: 1 };
 const TWO_PLUS_THREE: Offer = { id: 'offer-2p3', code: 'P2F3', name: '2+3', buyQty: 5, payQty: 2 };
@@ -27,97 +27,87 @@ function cartWith(...salePrices: number[]): CartState {
 
 const priced = (cart: CartState) => priceCart(cart.units, SETTINGS, cart.offers);
 const total = (cart: CartState) => toPounds(priced(cart).totals.total);
-const treatments = (cart: CartState) => priced(cart).units.map((unit) => `${unit.treatment}:${unit.offerId ?? '-'}`);
+const treatments = (cart: CartState) => priced(cart).units.map((unit) => unit.treatment);
 
-describe('several offers at the same time', () => {
-  it('1+1 alone: the most expensive half is paid, the cheaper half is free', () => {
-    const cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), ONE_PLUS_ONE);
-    // 3 complete pairs: 1000, 900, 800 paid; 700, 600, 500 free; 400 outside at full price.
-    expect(total(cart)).toBe(1000 + 900 + 800 + 400);
-  });
-
-  it('2+3 on five pieces, then 1+1 on the two left over', () => {
-    let cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE);
-    expect(total(cart)).toBe(1000 + 900 + 500 + 400);
-    cart = applyOffer(cart, ONE_PLUS_ONE);
-    expect(total(cart)).toBe(1000 + 900 + 500);
+describe('one offer per invoice', () => {
+  it('2+3 on 10 pieces: the 4 most expensive are paid and the other 6 are free', () => {
+    const cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400, 300, 200, 100), TWO_PLUS_THREE);
+    expect(total(cart)).toBe(1000 + 900 + 800 + 700);
     expect(treatments(cart)).toEqual([
-      'offer_paid:offer-2p3',
-      'offer_paid:offer-2p3',
-      'offer_free:offer-2p3',
-      'offer_free:offer-2p3',
-      'offer_free:offer-2p3',
-      'offer_paid:offer-1p1',
-      'offer_free:offer-1p1',
+      'offer_paid',
+      'offer_paid',
+      'offer_paid',
+      'offer_paid',
+      'offer_free',
+      'offer_free',
+      'offer_free',
+      'offer_free',
+      'offer_free',
+      'offer_free',
     ]);
   });
 
-  it('a second offer only uses pieces no other offer has taken', () => {
-    const cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500), TWO_PLUS_THREE);
-    expect(() => applyOffer(cart, ONE_PLUS_ONE)).toThrow(DomainError);
-    expect(previewOffer(cart.units, SETTINGS, cart.offers, ONE_PLUS_ONE)).toEqual({ applicable: false, minUnits: 2 });
+  it('2+3 on 12 pieces: two complete groups, the 2 cheapest stay at the regular price', () => {
+    const cart = applyOffer(cartWith(1200, 1100, 1000, 900, 800, 700, 600, 500, 400, 300, 200, 100), TWO_PLUS_THREE);
+    expect(total(cart)).toBe(1200 + 1100 + 1000 + 900 + 200 + 100);
   });
 
-  it('the preview of a second offer starts from the total with the first one', () => {
+  it('1+1 on 7 pieces: the most expensive half is paid, the cheaper half is free', () => {
+    const cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), ONE_PLUS_ONE);
+    expect(total(cart)).toBe(1000 + 900 + 800 + 400);
+  });
+
+  it('choosing another offer replaces the current one', () => {
+    let cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE);
+    expect(total(cart)).toBe(1000 + 900 + 500 + 400);
+    cart = applyOffer(cart, ONE_PLUS_ONE);
+    expect(cart.offers.map((application) => application.offer.id)).toEqual(['offer-1p1']);
+    expect(total(cart)).toBe(1000 + 900 + 800 + 400);
+  });
+
+  it('each offer preview is against the cart with no offer', () => {
     const cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE);
-    expect(previewOffer(cart.units, SETTINGS, cart.offers, ONE_PLUS_ONE)).toEqual({
+    expect(previewOffer(cart.units, SETTINGS, [], ONE_PLUS_ONE)).toEqual({
       applicable: true,
-      withoutOffer: fromPounds(2800),
-      withOffer: fromPounds(2400),
-      customerSaving: fromPounds(400),
+      withoutOffer: fromPounds(4900),
+      withOffer: fromPounds(3100),
+      customerSaving: fromPounds(1800),
+    });
+    expect(previewOffer(cartWith(100, 90, 80).units, SETTINGS, [], TWO_PLUS_THREE)).toEqual({
+      applicable: false,
+      minUnits: 5,
     });
   });
 
-  it('removing a piece cancels only the offer it belongs to', () => {
-    let cart = applyOffer(applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE), ONE_PLUS_ONE);
-    expect(offerOfUnit(cart, 7)?.offer.id).toBe('offer-1p1');
-    expect(offerOfUnit(cart, 3)?.offer.id).toBe('offer-2p3');
-    cart = removeUnit(cart, 7);
-    expect(cart.offers.map((application) => application.offer.id)).toEqual(['offer-2p3']);
-    expect(total(cart)).toBe(1000 + 900 + 500);
-  });
-
-  it('removing a piece outside every offer cancels nothing', () => {
+  it('removing a paid or free piece cancels the offer; a piece outside it changes nothing', () => {
     let cart = applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE);
     expect(offerOfUnit(cart, 7)).toBeNull();
     cart = removeUnit(cart, 7);
     expect(cart.offers).toHaveLength(1);
-    expect(total(cart)).toBe(1000 + 900 + 500);
+    expect(offerOfUnit(cart, 3)?.offer.id).toBe('offer-2p3');
+    cart = removeUnit(cart, 3);
+    expect(cart.offers).toHaveLength(0);
+    expect(total(cart)).toBe(1000 + 900 + 700 + 600 + 500);
   });
 
-  it('cancelling the first offer keeps the second one on its own pieces', () => {
-    let cart = applyOffer(applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE), ONE_PLUS_ONE);
-    cart = removeOffer(cart, TWO_PLUS_THREE.id);
-    expect(cart.offers.map((application) => application.offer.id)).toEqual(['offer-1p1']);
-    expect(total(cart)).toBe(1000 + 900 + 800 + 700 + 600 + 500);
-  });
-
-  it('applying an active offer again takes the new pieces too, without touching the other offer', () => {
-    let cart = applyOffer(applyOffer(cartWith(1000, 900, 800, 700, 600, 500, 400), TWO_PLUS_THREE), ONE_PLUS_ONE);
+  it('applying the offer again takes the pieces added after it', () => {
+    let cart = applyOffer(cartWith(1000, 900, 800, 700, 600), TWO_PLUS_THREE);
     cart = addUnit(cart, {
       barcode: 'B1-M',
       itemCode: 'B1',
       size: 'M',
-      listPrice: 30000,
-      salePrice: 30000,
+      listPrice: 50000,
+      salePrice: 50000,
       discountable: true,
     });
-    cart = addUnit(cart, {
-      barcode: 'B2-M',
-      itemCode: 'B2',
-      size: 'M',
-      listPrice: 20000,
-      salePrice: 20000,
-      discountable: true,
-    });
-    expect(total(cart)).toBe(1000 + 900 + 500 + 300 + 200);
-    cart = applyOffer(cart, ONE_PLUS_ONE);
-    // 1+1 now has 500, 400, 300, 200: 500 and 400 paid, 300 and 200 free.
-    expect(total(cart)).toBe(1000 + 900 + 500 + 400);
-    expect(cart.offers.map((application) => application.offer.id)).toEqual(['offer-2p3', 'offer-1p1']);
+    expect(total(cart)).toBe(1000 + 900 + 500);
+    cart = removeOffer(cart, TWO_PLUS_THREE.id);
+    expect(cart.offers).toHaveLength(0);
+    cart = applyOffer(cart, TWO_PLUS_THREE);
+    expect(total(cart)).toBe(1000 + 900 + 500);
   });
 
-  it('keeps no-discount items out of every offer', () => {
+  it('keeps no-discount items out of the offer', () => {
     let cart = cartWith(1000, 900);
     cart = addUnit(cart, {
       barcode: 'X1-M',
@@ -131,10 +121,20 @@ describe('several offers at the same time', () => {
     expect(total(cart)).toBe(1000 + 500);
     expect(() => createOfferApplication(cartWith(1000).units, [], ONE_PLUS_ONE)).toThrow(DomainError);
   });
+});
 
-  it('refuses the same offer twice in one invoice', () => {
+describe('pricing engine with a list of offers', () => {
+  // Invoices are stored with a list of offers; the engine prices them in order, each on pieces
+  // the earlier ones did not take (kept for invoices made while several offers were allowed).
+  it('prices 2+3 then 1+1 on different pieces', () => {
+    const cart = cartWith(1000, 900, 800, 700, 600, 500, 400);
+    const first = createOfferApplication(cart.units, [], TWO_PLUS_THREE);
+    const second = createOfferApplication(cart.units, [first], ONE_PLUS_ONE);
+    expect(toPounds(priceCart(cart.units, SETTINGS, [first, second]).totals.total)).toBe(1000 + 900 + 500);
+  });
+
+  it('refuses the same offer twice', () => {
     const cart = applyOffer(cartWith(1000, 900, 800, 700), ONE_PLUS_ONE);
-    const twice = [...cart.offers, ...cart.offers];
-    expect(() => priceCart(cart.units, SETTINGS, twice)).toThrow(DomainError);
+    expect(() => priceCart(cart.units, SETTINGS, [...cart.offers, ...cart.offers])).toThrow(DomainError);
   });
 });

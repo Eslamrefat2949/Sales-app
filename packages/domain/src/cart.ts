@@ -13,7 +13,10 @@ export interface CartState {
   readonly units: readonly CartUnit[];
   /** Next seq to assign. Only ever increases, so a removed seq is never reused. */
   readonly nextSeq: number;
-  /** Active offers, in the order the seller applied them. */
+  /**
+   * The offer on this sale. Business rule: one offer per invoice, so this holds at most one
+   * (it is a list so invoices and the pricing engine stay ready for more).
+   */
   readonly offers: readonly OfferApplication[];
 }
 
@@ -56,12 +59,11 @@ export function removeUnit(cart: CartState, seq: number): CartState {
 }
 
 /**
- * Applies an offer to the pieces no other offer has taken. Applying an offer that is already active
- * applies it again to everything currently in the cart (new pieces included).
+ * Applies an offer to every discountable piece in the cart. One offer per invoice: choosing another
+ * offer replaces the current one, and applying the current offer again takes the new pieces too.
  */
 export function applyOffer(cart: CartState, offer: Offer): CartState {
-  const others = cart.offers.filter((application) => application.offer.id !== offer.id);
-  return { ...cart, offers: [...others, createOfferApplication(cart.units, others, offer)] };
+  return { ...cart, offers: [createOfferApplication(cart.units, [], offer)] };
 }
 
 export function removeOffer(cart: CartState, offerId: string): CartState {

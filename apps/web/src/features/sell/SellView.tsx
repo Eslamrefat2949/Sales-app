@@ -245,10 +245,16 @@ export function SellView({ config, catalog, cart, priced, dispatch, onCheckout }
           cart={cart}
           offers={config.offers}
           pricing={{ defaultDiscountPercent: config.defaultDiscountPercent }}
-          total={totals.total}
           onApply={(offer) => {
+            const replaced = cart.offers[0]?.offer;
             dispatch({ type: 'applyOffer', offer });
-            notify(t.offerAppliedToast(offerName(offer)), 'success');
+            notify(
+              replaced && replaced.id !== offer.id
+                ? t.offerSwitchedToast(offerName(replaced), offerName(offer))
+                : t.offerAppliedToast(offerName(offer)),
+              'success',
+            );
+            setOfferOpen(false);
           }}
           onRemove={(offerId) => dispatch({ type: 'removeOffer', offerId })}
           onClose={() => setOfferOpen(false)}
