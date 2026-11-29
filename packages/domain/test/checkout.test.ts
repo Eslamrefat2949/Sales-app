@@ -133,7 +133,7 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     salesPersonId: 'emp-1',
     customer: { mobile: '01012345678', name: 'Mona' },
     lines: [],
-    offer: null,
+    offers: [],
     totals: {
       unitCount: 3,
       listTotal: 400000,

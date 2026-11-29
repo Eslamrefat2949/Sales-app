@@ -15,7 +15,16 @@ export {
   type PricingSettings,
   type UnitTreatment,
 } from './pricing.ts';
-export { addUnit, applyOffer, createCart, removeOffer, removeUnit, type CartState, type NewCartUnit } from './cart.ts';
+export {
+  addUnit,
+  applyOffer,
+  createCart,
+  offerOfUnit,
+  removeOffer,
+  removeUnit,
+  type CartState,
+  type NewCartUnit,
+} from './cart.ts';
 export { searchCatalog, sortSizes, type SearchableItem } from './catalog.ts';
 export { normalizeDigits } from './text.ts';
 export { normalizeEgyptianMobile } from './customer.ts';

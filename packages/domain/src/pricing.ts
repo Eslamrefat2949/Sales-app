@@ -24,22 +24,26 @@ export interface PricingSettings {
 }
 
 /**
- * Records that the seller activated an offer.
- * Only discountable units that were already in the cart (seq <= appliedAtSeq) take part in the offer;
- * units added afterwards get the default discount and never reshuffle the offer.
+ * Records that the seller activated an offer on the pieces in the cart at that moment.
+ * Several offers can be active on one cart (e.g. 2+3 on five pieces and 1+1 on two more): each one
+ * only uses pieces that no earlier offer has taken. Pieces added afterwards get the default discount
+ * and never reshuffle an offer.
  */
 export interface OfferApplication {
   /** Snapshot, so later edits to the offer definition never change a past invoice. */
   readonly offer: Offer;
+  /** Highest seq in the cart when the offer was applied. */
   readonly appliedAtSeq: number;
-  /** Discountable units in the cart at activation; used to detect removed units. */
-  readonly unitCountAtApply: number;
+  /** The discountable pieces that were free for this offer when it was applied. */
+  readonly unitSeqs: readonly number[];
 }
 
 export type UnitTreatment = 'default_discount' | 'offer_paid' | 'offer_free' | 'no_discount';
 
 export interface PricedUnit extends CartUnit {
   readonly treatment: UnitTreatment;
+  /** The offer this piece is paid or free in, or null. */
+  readonly offerId: string | null;
   /** Discount percent on the sale price: 30 (default), 0 (offer paid, no discount) or 100 (free). */
   readonly discountPercent: number;
   /** Discount on this piece, rounded to the piaster (for display and the Odoo discount amount column). */
@@ -66,7 +70,7 @@ export interface PricedCart {
   /** Units in the order they were added. */
   readonly units: readonly PricedUnit[];
   readonly totals: CartTotals;
-  readonly offer: OfferApplication | null;
+  readonly offers: readonly OfferApplication[];
 }
 
 export function assertValidUnits(units: readonly CartUnit[]): void {
@@ -93,43 +97,69 @@ function assertValidSettings(settings: PricingSettings): void {
 
 const discountableOnly = (units: readonly CartUnit[]) => units.filter((unit) => unit.discountable);
 
-/** Activates an offer on everything currently in the cart. Throws if there are too few discountable pieces. */
-export function createOfferApplication(units: readonly CartUnit[], offer: Offer): OfferApplication {
+export interface OfferTreatment {
+  readonly treatment: 'offer_paid' | 'offer_free';
+  readonly offerId: string;
+}
+
+/**
+ * Works out which pieces are paid or free in each active offer, in the order the offers were applied.
+ * An offer only uses its own pieces that an earlier offer has not taken; the cheapest leftovers of an
+ * offer stay available to the offers after it.
+ */
+export function resolveOffers(
+  units: readonly CartUnit[],
+  offers: readonly OfferApplication[],
+): ReadonlyMap<number, OfferTreatment> {
+  const bySeq = new Map(units.map((unit) => [unit.seq, unit]));
+  const taken = new Map<number, OfferTreatment>();
+  const seenOffers = new Set<string>();
+  for (const application of offers) {
+    assertValidOffer(application.offer);
+    if (seenOffers.has(application.offer.id)) {
+      throw new DomainError('OFFER_INTEGRITY', `offer ${application.offer.code} is applied twice`);
+    }
+    seenOffers.add(application.offer.id);
+    const pieces: CartUnit[] = [];
+    for (const seq of application.unitSeqs) {
+      const unit = bySeq.get(seq);
+      if (!unit || !unit.discountable) {
+        throw new DomainError('OFFER_INTEGRITY', `offer ${application.offer.code} lost piece ${seq}`);
+      }
+      if (!taken.has(seq)) pieces.push(unit);
+    }
+    const allocation = allocateOffer(pieces, application.offer);
+    for (const unit of allocation.paid) taken.set(unit.seq, { treatment: 'offer_paid', offerId: application.offer.id });
+    for (const unit of allocation.free) taken.set(unit.seq, { treatment: 'offer_free', offerId: application.offer.id });
+  }
+  return taken;
+}
+
+/**
+ * Activates an offer on the discountable pieces in the cart that no other active offer has taken.
+ * Throws if there are not enough of them for one complete group.
+ */
+export function createOfferApplication(
+  units: readonly CartUnit[],
+  active: readonly OfferApplication[],
+  offer: Offer,
+): OfferApplication {
   assertValidOffer(offer);
   assertValidUnits(units);
-  const eligible = discountableOnly(units);
-  if (eligible.length < offer.buyQty) {
+  const others = active.filter((application) => application.offer.id !== offer.id);
+  const taken = resolveOffers(units, others);
+  const free = discountableOnly(units).filter((unit) => !taken.has(unit.seq));
+  if (free.length < offer.buyQty) {
     throw new DomainError(
       'OFFER_NOT_APPLICABLE',
-      `offer ${offer.code} needs at least ${offer.buyQty} discountable units, cart has ${eligible.length}`,
+      `offer ${offer.code} needs at least ${offer.buyQty} discountable units, cart has ${free.length} free`,
     );
   }
   return {
     offer: { ...offer },
     appliedAtSeq: Math.max(...units.map((unit) => unit.seq)),
-    unitCountAtApply: eligible.length,
+    unitSeqs: free.map((unit) => unit.seq).sort((a, b) => a - b),
   };
-}
-
-function resolveOfferTreatments(units: readonly CartUnit[], application: OfferApplication): Map<number, UnitTreatment> {
-  assertValidOffer(application.offer);
-  const inScope = discountableOnly(units).filter((unit) => unit.seq <= application.appliedAtSeq);
-  if (application.unitCountAtApply < application.offer.buyQty || inScope.length !== application.unitCountAtApply) {
-    throw new DomainError(
-      'OFFER_INTEGRITY',
-      `offer ${application.offer.code} was applied to ${application.unitCountAtApply} units but ${inScope.length} remain in scope`,
-    );
-  }
-  const allocation = allocateOffer(inScope, application.offer);
-  const treatments = new Map<number, UnitTreatment>();
-  for (const unit of allocation.paid) treatments.set(unit.seq, 'offer_paid');
-  for (const unit of allocation.free) treatments.set(unit.seq, 'offer_free');
-  return treatments;
-}
-
-function treatmentOf(unit: CartUnit, offerTreatments: Map<number, UnitTreatment>): UnitTreatment {
-  if (!unit.discountable) return 'no_discount';
-  return offerTreatments.get(unit.seq) ?? 'default_discount';
 }
 
 interface ExactUnit {
@@ -138,13 +168,21 @@ interface ExactUnit {
   readonly exact: number;
 }
 
-function priceUnit(unit: CartUnit, treatment: UnitTreatment, defaultDiscountPercent: number): ExactUnit {
+function priceUnit(unit: CartUnit, inOffer: OfferTreatment | undefined, defaultDiscountPercent: number): ExactUnit {
+  const treatment: UnitTreatment = !unit.discountable ? 'no_discount' : (inOffer?.treatment ?? 'default_discount');
   const discountPercent =
     treatment === 'default_discount' ? defaultDiscountPercent : treatment === 'offer_free' ? 100 : 0;
   const exact = discountedExact(unit.salePrice, discountPercent);
   const finalPrice = roundExact(exact);
   return {
-    unit: { ...unit, treatment, discountPercent, finalPrice, discountAmount: unit.salePrice - finalPrice },
+    unit: {
+      ...unit,
+      treatment,
+      offerId: inOffer?.offerId ?? null,
+      discountPercent,
+      finalPrice,
+      discountAmount: unit.salePrice - finalPrice,
+    },
     exact,
   };
 }
@@ -178,15 +216,15 @@ function computeTotals(priced: readonly ExactUnit[]): CartTotals {
 export function priceCart(
   units: readonly CartUnit[],
   settings: PricingSettings,
-  offer: OfferApplication | null,
+  offers: readonly OfferApplication[],
 ): PricedCart {
   assertValidSettings(settings);
   assertValidUnits(units);
-  const offerTreatments = offer ? resolveOfferTreatments(units, offer) : new Map<number, UnitTreatment>();
+  const inOffers = resolveOffers(units, offers);
   const priced = [...units]
     .sort((a, b) => a.seq - b.seq)
-    .map((unit) => priceUnit(unit, treatmentOf(unit, offerTreatments), settings.defaultDiscountPercent));
-  return { units: priced.map(({ unit }) => unit), totals: computeTotals(priced), offer };
+    .map((unit) => priceUnit(unit, inOffers.get(unit.seq), settings.defaultDiscountPercent));
+  return { units: priced.map(({ unit }) => unit), totals: computeTotals(priced), offers };
 }
 
 export type OfferPreview =
@@ -202,11 +240,20 @@ export type OfferPreview =
 /**
  * Shows the seller both totals before activating an offer, because with "pay at sale price"
  * the offer can cost the customer more than the default discount (e.g. 1000, 900, 150, 150).
+ * "Without" keeps the other active offers; "with" adds this one (or applies it again to every piece).
  */
-export function previewOffer(units: readonly CartUnit[], settings: PricingSettings, offer: Offer): OfferPreview {
+export function previewOffer(
+  units: readonly CartUnit[],
+  settings: PricingSettings,
+  active: readonly OfferApplication[],
+  offer: Offer,
+): OfferPreview {
   assertValidOffer(offer);
-  if (discountableOnly(units).length < offer.buyQty) return { applicable: false, minUnits: offer.buyQty };
-  const withoutOffer = priceCart(units, settings, null).totals.total;
-  const withOffer = priceCart(units, settings, createOfferApplication(units, offer)).totals.total;
+  const others = active.filter((application) => application.offer.id !== offer.id);
+  const taken = resolveOffers(units, others);
+  const free = discountableOnly(units).filter((unit) => !taken.has(unit.seq)).length;
+  if (free < offer.buyQty) return { applicable: false, minUnits: offer.buyQty };
+  const withoutOffer = priceCart(units, settings, others).totals.total;
+  const withOffer = priceCart(units, settings, [...others, createOfferApplication(units, others, offer)]).totals.total;
   return { applicable: true, withOffer, withoutOffer, customerSaving: withoutOffer - withOffer };
 }

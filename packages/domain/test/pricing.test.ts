@@ -43,12 +43,12 @@ function expectDomainError(fn: () => unknown, code: DomainError['code']): void {
 }
 
 function withOffer(cartUnits: CartUnit[], offer: Offer = BUY4_PAY2): PricedCart {
-  return priceCart(cartUnits, SETTINGS, createOfferApplication(cartUnits, offer));
+  return priceCart(cartUnits, SETTINGS, [createOfferApplication(cartUnits, [], offer)]);
 }
 
 describe('default discount', () => {
   it('applies 30% on the sale price of every unit', () => {
-    const cart = priceCart(units(1000, 800, 600, 400, 300), SETTINGS, null);
+    const cart = priceCart(units(1000, 800, 600, 400, 300), SETTINGS, []);
     expect(finalPrices(cart)).toEqual([700, 560, 420, 280, 210]);
     expect(total(cart)).toBe(2170);
     expect(treatments(cart).every((t) => t === 'default_discount')).toBe(true);
@@ -61,7 +61,7 @@ describe('default discount', () => {
   });
 
   it('uses the configured percent', () => {
-    const cart = priceCart(units(1000), { defaultDiscountPercent: 40 }, null);
+    const cart = priceCart(units(1000), { defaultDiscountPercent: 40 }, []);
     expect(total(cart)).toBe(600);
   });
 });
@@ -102,14 +102,14 @@ describe('buy 4 pay 2 (agreed business examples)', () => {
   });
 
   it('cannot be applied to fewer than 4 units', () => {
-    expectDomainError(() => createOfferApplication(units(500, 400, 300), BUY4_PAY2), 'OFFER_NOT_APPLICABLE');
+    expectDomainError(() => createOfferApplication(units(500, 400, 300), [], BUY4_PAY2), 'OFFER_NOT_APPLICABLE');
   });
 });
 
 describe('pieces added after the offer was applied', () => {
   it('get 30% and do not reshuffle the offer, even if more expensive', () => {
     const before = units(1000, 800, 600, 400, 300);
-    const application = createOfferApplication(before, BUY4_PAY2);
+    const application = createOfferApplication(before, [], BUY4_PAY2);
     const after: CartUnit[] = [
       ...before,
       {
@@ -122,32 +122,32 @@ describe('pieces added after the offer was applied', () => {
         discountable: true,
       },
     ];
-    const cart = priceCart(after, SETTINGS, application);
+    const cart = priceCart(after, SETTINGS, [application]);
     expect(finalPrices(cart)).toEqual([1000, 800, 0, 0, 210, 1400]);
     expect(total(cart)).toBe(3410);
   });
 
   it('rejects an offer whose original pieces are no longer all in the cart', () => {
     const before = units(1000, 800, 600, 400, 300);
-    const application = createOfferApplication(before, BUY4_PAY2);
+    const application = createOfferApplication(before, [], BUY4_PAY2);
     const tampered = before.filter((unit) => unit.seq !== 3);
-    expectDomainError(() => priceCart(tampered, SETTINGS, application), 'OFFER_INTEGRITY');
+    expectDomainError(() => priceCart(tampered, SETTINGS, [application]), 'OFFER_INTEGRITY');
   });
 });
 
 describe('offer preview', () => {
   it('shows when the offer saves the customer money', () => {
-    const preview = previewOffer(units(1000, 800, 600, 400, 300), SETTINGS, BUY4_PAY2);
+    const preview = previewOffer(units(1000, 800, 600, 400, 300), SETTINGS, [], BUY4_PAY2);
     expect(preview).toEqual({ applicable: true, withOffer: 201000, withoutOffer: 217000, customerSaving: 16000 });
   });
 
   it('warns when the offer costs more than the default 30%', () => {
-    const preview = previewOffer(units(1000, 900, 150, 150), SETTINGS, BUY4_PAY2);
+    const preview = previewOffer(units(1000, 900, 150, 150), SETTINGS, [], BUY4_PAY2);
     expect(preview).toEqual({ applicable: true, withOffer: 190000, withoutOffer: 154000, customerSaving: -36000 });
   });
 
   it('is not applicable to small carts', () => {
-    expect(previewOffer(units(100, 100, 100), SETTINGS, BUY4_PAY2)).toEqual({ applicable: false, minUnits: 4 });
+    expect(previewOffer(units(100, 100, 100), SETTINGS, [], BUY4_PAY2)).toEqual({ applicable: false, minUnits: 4 });
   });
 });
 
@@ -166,25 +166,25 @@ describe('totals', () => {
   });
 
   it('prices an empty cart as zero', () => {
-    expect(priceCart([], SETTINGS, null).totals.total).toBe(0);
+    expect(priceCart([], SETTINGS, []).totals.total).toBe(0);
   });
 });
 
 describe('validation', () => {
   it('rejects fractional or negative prices', () => {
     const [unit] = units(100);
-    expectDomainError(() => priceCart([{ ...unit!, salePrice: 10.5 }], SETTINGS, null), 'INVALID_MONEY');
-    expectDomainError(() => priceCart([{ ...unit!, salePrice: -1 }], SETTINGS, null), 'INVALID_MONEY');
+    expectDomainError(() => priceCart([{ ...unit!, salePrice: 10.5 }], SETTINGS, []), 'INVALID_MONEY');
+    expectDomainError(() => priceCart([{ ...unit!, salePrice: -1 }], SETTINGS, []), 'INVALID_MONEY');
   });
 
   it('rejects duplicate seq numbers', () => {
     const [a, b] = units(100, 200);
-    expectDomainError(() => priceCart([a!, { ...b!, seq: 1 }], SETTINGS, null), 'INVALID_UNIT');
+    expectDomainError(() => priceCart([a!, { ...b!, seq: 1 }], SETTINGS, []), 'INVALID_UNIT');
   });
 
   it('rejects invalid offers and discount settings', () => {
     expectDomainError(() => withOffer(units(1, 2, 3, 4), { ...BUY4_PAY2, payQty: 4 }), 'INVALID_OFFER');
-    expectDomainError(() => priceCart(units(100), { defaultDiscountPercent: 120 }, null), 'INVALID_PERCENT');
+    expectDomainError(() => priceCart(units(100), { defaultDiscountPercent: 120 }, []), 'INVALID_PERCENT');
   });
 
   it('converts spreadsheet pounds to piasters without float drift', () => {

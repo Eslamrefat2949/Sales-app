@@ -2,12 +2,13 @@ import { DomainError } from './errors.ts';
 import type { CartUnit } from './pricing.ts';
 
 /**
- * A "buy X, pay Y" offer, e.g. buy 4 pay 2.
- * Applies to every item in the cart (no item/category scope by business decision).
+ * A "buy X, pay Y" offer: 1+1 is buy 2 pay 1, 2+3 is buy 5 pay 2. Several can run at the same time;
+ * each applies to every discountable item (item or department scope can be added later).
  */
 export interface Offer {
   readonly id: string;
   readonly code: string;
+  readonly name?: string;
   readonly buyQty: number;
   readonly payQty: number;
 }

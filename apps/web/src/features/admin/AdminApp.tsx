@@ -27,7 +27,8 @@ import {
   resetAccountPin,
   loadSettings,
   saveDefaultDiscount,
-  saveOffer,
+  setOfferActive,
+  addOffer,
   setAccountPin,
   setItemsDiscountable,
   setStaffLink,
@@ -679,8 +680,11 @@ function Settings() {
   const notify = useNotify();
   const [discount, setDiscount] = useState('');
   const [offers, setOffers] = useState<OfferRow[]>([]);
+  const [pay, setPay] = useState('1');
+  const [free, setFree] = useState('1');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     loadSettings()
       .then((settings) => {
         setDiscount(String(settings.defaultDiscountPercent));
@@ -688,87 +692,140 @@ function Settings() {
       })
       .catch(() => notify(t.genericError, 'error'));
   }, [notify, t]);
+  useEffect(load, [load]);
 
-  const save = async () => {
+  const saveDiscount = async () => {
     const percent = Number(normalizeDigits(discount));
-    const offersValid = offers.every((offer) => offer.payQty >= 1 && offer.buyQty > offer.payQty);
-    if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !offersValid) {
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
       notify(t.genericError, 'error');
       return;
     }
     try {
       await saveDefaultDiscount(percent);
-      await Promise.all(offers.map(saveOffer));
       notify(t.settingsSaved, 'success');
     } catch {
       notify(t.genericError, 'error');
     }
   };
 
+  const toggle = async (offer: OfferRow) => {
+    setBusy(true);
+    try {
+      await setOfferActive(offer.id, !offer.isActive);
+      notify(t.offerToggled(offer.name, !offer.isActive), 'success');
+      load();
+    } catch {
+      notify(t.genericError, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const add = async () => {
+    const payQty = Number(normalizeDigits(pay));
+    const freeQty = Number(normalizeDigits(free));
+    if (!Number.isInteger(payQty) || !Number.isInteger(freeQty) || payQty < 1 || freeQty < 1) {
+      notify(t.offerInvalid, 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      await addOffer(payQty, freeQty);
+      notify(t.offerAdded(`${payQty}+${freeQty}`), 'success');
+      load();
+    } catch {
+      notify(t.genericError, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const numberInput = (label: string, value: string, onChange: (next: string) => void) => (
+    <label className="flex flex-1 flex-col gap-1">
+      <span className="text-xs font-medium text-muted">{label}</span>
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        inputMode="numeric"
+        dir="ltr"
+        className="h-12 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-center font-display text-xl font-semibold"
+      />
+    </label>
+  );
+
   return (
-    <Card title={t.tabSettings} icon="settings">
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-muted">{t.defaultDiscount}</span>
-        <input
-          value={discount}
-          onChange={(event) => setDiscount(event.target.value)}
-          inputMode="decimal"
-          dir="ltr"
-          className="h-13 rounded-2xl border border-line bg-surface-2 px-4 font-display text-2xl font-semibold"
-        />
-      </label>
-      {offers.map((offer) => (
-        <div key={offer.id} className="flex flex-col gap-3 rounded-2xl bg-surface-2 p-4">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold">
-              {t.offerSettings}: {t.offerName(offer.buyQty, offer.payQty)}
-            </span>
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={offer.isActive}
-                onChange={(event) =>
-                  setOffers((list) =>
-                    list.map((item) => (item.id === offer.id ? { ...item, isActive: event.target.checked } : item)),
-                  )
-                }
-                className="h-5 w-5 accent-[var(--primary)]"
-              />
-              {t.offerActive}
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {(['buyQty', 'payQty'] as const).map((field) => (
-              <label key={field} className="flex flex-col gap-1">
-                <span className="text-xs text-muted">{field === 'buyQty' ? t.buyQty : t.payQty}</span>
-                <input
-                  value={offer[field]}
-                  inputMode="numeric"
-                  dir="ltr"
-                  onChange={(event) =>
-                    setOffers((list) =>
-                      list.map((item) =>
-                        item.id === offer.id
-                          ? { ...item, [field]: Number(normalizeDigits(event.target.value)) || 0 }
-                          : item,
-                      ),
-                    )
-                  }
-                  className="h-12 rounded-xl border border-line bg-surface px-3 font-display text-xl font-semibold"
+    <>
+      <Card title={t.offersTitle} icon="tag">
+        <p className="text-sm text-muted">{t.offersAdminHint}</p>
+        <ul className="flex flex-col gap-2">
+          {offers.map((offer) => (
+            <li
+              key={offer.id}
+              className={`flex items-center gap-3 rounded-2xl p-3 ${offer.isActive ? 'bg-paid-bg' : 'bg-surface-2'}`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-xl font-semibold">
+                  {t.offerTitle(offer.payQty, offer.buyQty - offer.payQty)}
+                </div>
+                <div className="text-sm text-muted">{t.offerExplain(offer.payQty, offer.buyQty - offer.payQty)}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={offer.isActive}
+                disabled={busy}
+                onClick={() => void toggle(offer)}
+                className={`press flex h-10 shrink-0 items-center gap-2 rounded-full px-3 text-sm font-semibold disabled:opacity-50 ${
+                  offer.isActive ? 'bg-paid text-white' : 'bg-surface text-muted shadow-sm'
+                }`}
+              >
+                <span
+                  className={`h-3 w-3 rounded-full ${offer.isActive ? 'bg-white' : 'bg-line'}`}
+                  aria-hidden="true"
                 />
-              </label>
-            ))}
+                {offer.isActive ? t.offerActive : t.offerStopped}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-primary/30 p-3">
+          <div className="flex items-end gap-2">
+            {numberInput(t.payLabel, pay, setPay)}
+            <span className="pb-3 font-display text-xl font-semibold text-muted">+</span>
+            {numberInput(t.freeLabel, free, setFree)}
           </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void add()}
+            className="press flex h-12 items-center justify-center gap-2 rounded-xl bg-primary font-semibold text-primary-fg disabled:opacity-50"
+          >
+            <Icon name="plus" className="h-4 w-4" />
+            {t.addOffer}
+          </button>
         </div>
-      ))}
-      <button
-        type="button"
-        onClick={() => void save()}
-        className="press h-14 rounded-2xl bg-primary font-semibold text-primary-fg"
-      >
-        {t.save}
-      </button>
-    </Card>
+      </Card>
+
+      <Card title={t.tabSettings} icon="settings">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-muted">{t.defaultDiscount}</span>
+          <input
+            value={discount}
+            onChange={(event) => setDiscount(event.target.value)}
+            inputMode="decimal"
+            dir="ltr"
+            className="h-13 rounded-2xl border border-line bg-surface-2 px-4 font-display text-2xl font-semibold"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => void saveDiscount()}
+          className="press h-14 rounded-2xl bg-primary font-semibold text-primary-fg"
+        >
+          {t.save}
+        </button>
+      </Card>
+    </>
   );
 }
 

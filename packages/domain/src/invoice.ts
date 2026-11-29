@@ -46,7 +46,8 @@ export interface Invoice {
   /** Optional: empty strings when the customer gave no details. */
   readonly customer: { readonly mobile: string; readonly name: string };
   readonly lines: readonly PricedUnit[];
-  readonly offer: OfferApplication | null;
+  /** Offers active on the invoice, in the order they were applied. */
+  readonly offers: readonly OfferApplication[];
   readonly totals: CartTotals;
   readonly payments: readonly PaymentLine[];
   readonly change: number;

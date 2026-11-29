@@ -17,7 +17,7 @@ export interface InvoicePayload {
   readonly customer_mobile: string;
   readonly customer_name: string;
   readonly default_discount_percent: number;
-  readonly offer: OfferApplication | null;
+  readonly offers: readonly OfferApplication[];
   readonly unit_count: number;
   readonly list_total: number;
   readonly sale_total: number;
@@ -88,7 +88,7 @@ export function toPayload(
     customer_mobile: invoice.customer.mobile,
     customer_name: invoice.customer.name,
     default_discount_percent: extra.defaultDiscountPercent,
-    offer: invoice.offer,
+    offers: invoice.offers,
     unit_count: totals.unitCount,
     list_total: totals.listTotal,
     sale_total: totals.saleTotal,

@@ -1,6 +1,7 @@
 import {
   applyDiscount,
   normalizeBarcode,
+  offerOfUnit,
   searchCatalog,
   type CartState,
   type PricedCart,
@@ -17,7 +18,7 @@ import { tick } from '../../lib/storage.ts';
 import type { CartAction } from '../../state/cart.ts';
 import { ScannerView, type ScanMatch } from '../scan/ScannerView.tsx';
 import { TestBarcodesSheet } from '../scan/TestBarcodesSheet.tsx';
-import { OfferSheet } from './OfferSheet.tsx';
+import { freeQty, OffersSheet } from './OfferSheet.tsx';
 import { SizeSheet } from './SizeSheet.tsx';
 
 interface SellViewProps {
@@ -61,9 +62,16 @@ export function SellView({ config, catalog, cart, priced, dispatch, onCheckout }
 
   const lookup = (code: string): ScanMatch | null => catalog.byBarcode.get(normalizeBarcode(code)) ?? null;
 
+  const offerName = (offer: { readonly buyQty: number; readonly payQty: number }) =>
+    `${offer.payQty}+${freeQty(offer)}`;
+  const offerNameById = (offerId: string | null) => {
+    const application = cart.offers.find((candidate) => candidate.offer.id === offerId);
+    return application ? offerName(application.offer) : '';
+  };
+
   const removePiece = (seq: number) => {
-    const unit = cart.units.find((candidate) => candidate.seq === seq);
-    if (cart.offer && unit?.discountable && seq <= cart.offer.appliedAtSeq) notify(t.offerRemovedToast);
+    const inOffer = offerOfUnit(cart, seq);
+    if (inOffer) notify(t.offerRemovedToast(offerName(inOffer.offer)));
     dispatch({ type: 'remove', seq });
   };
 
@@ -151,6 +159,7 @@ export function SellView({ config, catalog, cart, priced, dispatch, onCheckout }
         ) : (
           <CartList
             priced={priced}
+            offerName={offerNameById}
             lastAdded={lastAdded}
             onRemove={removePiece}
             onAddAnother={(unit) => {
@@ -178,16 +187,18 @@ export function SellView({ config, catalog, cart, priced, dispatch, onCheckout }
               </div>
             ) : null}
           </div>
-          {config.offer ? (
+          {config.offers.length > 0 ? (
             <button
               type="button"
               onClick={() => setOfferOpen(true)}
               disabled={totals.unitCount === 0}
-              className={`press h-13 rounded-2xl px-4 text-sm font-semibold disabled:opacity-40 ${
-                cart.offer ? 'bg-paid-bg text-paid ring-2 ring-paid' : 'bg-surface-2 text-fg'
+              className={`press h-13 max-w-36 truncate rounded-2xl px-4 text-sm font-semibold disabled:opacity-40 ${
+                cart.offers.length > 0 ? 'bg-paid-bg text-paid ring-2 ring-paid' : 'bg-surface-2 text-fg'
               }`}
             >
-              {cart.offer ? t.offerOn : t.offer}
+              {cart.offers.length > 0
+                ? `${cart.offers.map((application) => offerName(application.offer)).join(' · ')} ✓`
+                : t.offers}
             </button>
           ) : null}
           <button
@@ -229,19 +240,17 @@ export function SellView({ config, catalog, cart, priced, dispatch, onCheckout }
         />
       ) : null}
 
-      {offerOpen && config.offer ? (
-        <OfferSheet
+      {offerOpen && config.offers.length > 0 ? (
+        <OffersSheet
           cart={cart}
-          offer={config.offer}
+          offers={config.offers}
           pricing={{ defaultDiscountPercent: config.defaultDiscountPercent }}
-          onApply={() => {
-            dispatch({ type: 'applyOffer', offer: config.offer! });
-            setOfferOpen(false);
+          total={totals.total}
+          onApply={(offer) => {
+            dispatch({ type: 'applyOffer', offer });
+            notify(t.offerAppliedToast(offerName(offer)), 'success');
           }}
-          onRemove={() => {
-            dispatch({ type: 'removeOffer' });
-            setOfferOpen(false);
-          }}
+          onRemove={(offerId) => dispatch({ type: 'removeOffer', offerId })}
           onClose={() => setOfferOpen(false)}
         />
       ) : null}
@@ -321,7 +330,7 @@ interface CartGroup {
 function groupUnits(units: readonly PricedUnit[]): CartGroup[] {
   const groups = new Map<string, PricedUnit[]>();
   for (const unit of units) {
-    const key = `${unit.barcode}|${unit.treatment}|${unit.finalPrice}`;
+    const key = `${unit.barcode}|${unit.treatment}|${unit.offerId ?? ''}|${unit.finalPrice}`;
     const group = groups.get(key);
     if (group) group.push(unit);
     else groups.set(key, [unit]);
@@ -333,12 +342,15 @@ function groupUnits(units: readonly PricedUnit[]): CartGroup[] {
 
 function CartList({
   priced,
+  offerName,
   lastAdded,
   onRemove,
   onAddAnother,
   onClear,
 }: {
   readonly priced: PricedCart;
+  /** Short name ("2+3") of the offer a piece is in. */
+  readonly offerName: (offerId: string | null) => string;
   readonly lastAdded: string | null;
   readonly onRemove: (seq: number) => void;
   readonly onAddAnother: (unit: PricedUnit) => void;
@@ -362,12 +374,14 @@ function CartList({
 
   const label = (unit: PricedUnit) =>
     unit.treatment === 'offer_free'
-      ? t.treatmentFree
+      ? t.treatmentFree(offerName(unit.offerId))
       : unit.treatment === 'offer_paid'
-        ? t.treatmentPaid
+        ? t.treatmentPaid(offerName(unit.offerId))
         : unit.treatment === 'no_discount'
           ? t.treatmentNoDiscount
-          : t.treatmentDefault(unit.discountPercent);
+          : unit.discountPercent === 0
+            ? t.treatmentFullPrice
+            : t.treatmentDefault(unit.discountPercent);
 
   return (
     <section className="flex flex-col gap-3" aria-label={t.cart}>

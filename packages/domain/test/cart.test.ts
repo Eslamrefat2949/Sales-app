@@ -23,7 +23,7 @@ function add(cart: CartState, ...salePrices: number[]): CartState {
   );
 }
 
-const total = (cart: CartState): number => toPounds(priceCart(cart.units, SETTINGS, cart.offer).totals.total);
+const total = (cart: CartState): number => toPounds(priceCart(cart.units, SETTINGS, cart.offers).totals.total);
 
 describe('cart', () => {
   it('assigns increasing seq numbers', () => {
@@ -46,14 +46,14 @@ describe('cart', () => {
     let cart = applyOffer(add(createCart(), 1000, 800, 600, 400), BUY4_PAY2);
     cart = add(cart, 300);
     cart = removeUnit(cart, 5);
-    expect(cart.offer).not.toBeNull();
+    expect(cart.offers).toHaveLength(1);
     expect(total(cart)).toBe(1800);
   });
 
   it('cancels the offer when one of its pieces is removed', () => {
     let cart = applyOffer(add(createCart(), 1000, 800, 600, 400, 300), BUY4_PAY2);
     cart = removeUnit(cart, 1);
-    expect(cart.offer).toBeNull();
+    expect(cart.offers).toHaveLength(0);
     expect(total(cart)).toBe(1470); // (800 + 600 + 400 + 300) at 30%
   });
 
@@ -66,8 +66,8 @@ describe('cart', () => {
   });
 
   it('removes the offer on request', () => {
-    const cart = removeOffer(applyOffer(add(createCart(), 1000, 800, 600, 400), BUY4_PAY2));
-    expect(cart.offer).toBeNull();
+    const cart = removeOffer(applyOffer(add(createCart(), 1000, 800, 600, 400), BUY4_PAY2), BUY4_PAY2.id);
+    expect(cart.offers).toHaveLength(0);
     expect(total(cart)).toBe(1960);
   });
 

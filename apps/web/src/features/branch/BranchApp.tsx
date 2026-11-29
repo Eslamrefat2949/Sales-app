@@ -49,7 +49,7 @@ export function BranchApp({ data }: { readonly data: LoadedData }) {
       salesPersonId: result.salesPersonId,
       customer: result.customer,
       lines: priced.units,
-      offer: cart.offer,
+      offers: cart.offers,
       totals: priced.totals,
       payments: result.payments,
       change: result.change,

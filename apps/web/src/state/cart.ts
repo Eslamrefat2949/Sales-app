@@ -19,7 +19,7 @@ export type CartAction =
   | { readonly type: 'add'; readonly unit: NewCartUnit }
   | { readonly type: 'remove'; readonly seq: number }
   | { readonly type: 'applyOffer'; readonly offer: Offer }
-  | { readonly type: 'removeOffer' }
+  | { readonly type: 'removeOffer'; readonly offerId: string }
   | { readonly type: 'clear' };
 
 function reducer(state: CartState, action: CartAction): CartState {
@@ -31,22 +31,30 @@ function reducer(state: CartState, action: CartAction): CartState {
     case 'applyOffer':
       return applyOffer(state, action.offer);
     case 'removeOffer':
-      return removeOffer(state);
+      return removeOffer(state, action.offerId);
     case 'clear':
       return createCart();
   }
 }
 
-/** Restores the cart after a reload so a sale in progress is never lost; discards anything invalid. */
+/**
+ * Restores the cart after a reload so a sale in progress is never lost. Pieces are always kept;
+ * offers saved by the previous version (or no longer valid) are dropped, and the seller applies them again.
+ */
 function restore(key: string, pricing: PricingSettings): CartState {
-  const saved = readJson<CartState | null>(key, null);
+  const saved = readJson<(Partial<CartState> & { offer?: unknown }) | null>(key, null);
   if (!saved || !Array.isArray(saved.units) || typeof saved.nextSeq !== 'number') return createCart();
   try {
     assertValidUnits(saved.units);
-    priceCart(saved.units, pricing, saved.offer ?? null);
-    return { units: saved.units, nextSeq: saved.nextSeq, offer: saved.offer ?? null };
   } catch {
     return createCart();
+  }
+  const offers = Array.isArray(saved.offers) ? saved.offers : [];
+  try {
+    priceCart(saved.units, pricing, offers);
+    return { units: saved.units, nextSeq: saved.nextSeq, offers };
+  } catch {
+    return { units: saved.units, nextSeq: saved.nextSeq, offers: [] };
   }
 }
 
@@ -56,6 +64,6 @@ export function useCart(
 ): { cart: CartState; priced: PricedCart; dispatch: (action: CartAction) => void } {
   const [cart, dispatch] = useReducer(reducer, undefined, () => restore(storageKey, pricing));
   useEffect(() => writeJson(storageKey, cart), [storageKey, cart]);
-  const priced = useMemo(() => priceCart(cart.units, pricing, cart.offer), [cart, pricing]);
+  const priced = useMemo(() => priceCart(cart.units, pricing, cart.offers), [cart, pricing]);
   return { cart, priced, dispatch };
 }

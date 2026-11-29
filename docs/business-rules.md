@@ -256,6 +256,25 @@ Implemented in `packages/domain/src/offer.ts`, `pricing.ts` and `cart.ts`.
 - **Before closing the day** every phone should be online for a moment; the close warns when a phone
   still holds invoices, and those go into the next close.
 
+## Several offers (29 Nov 2026)
+
+- **Any number of offers can run at the same time**, e.g. 1+1 (pay 1, get 1 free) and 2+3 (pay 2,
+  get 3 free). Offers are named by what the customer pays + what is free. Admins add an offer
+  (pay + free) and start or stop any offer in Management > Settings; an offer that is added again is
+  started again rather than duplicated. The regular discount (%) is separate and can be 0.
+- **The seller chooses with the customer**: the Offers sheet lists every running offer with the total
+  the customer would pay with it and the saving against the current total.
+- **More than one offer on one sale**: each offer takes only pieces no other offer has taken, in the
+  order the seller applied them (e.g. 2+3 on the five most expensive pieces, then 1+1 on the next
+  two). Inside an offer the most expensive pieces are paid at the sale price and the cheapest are free.
+- **Pieces added after an offer** get the regular discount until the seller applies that offer again.
+- **Removing a piece that is paid or free in an offer** cancels that offer only; the other offers stay.
+  Removing a piece that is outside every offer changes nothing.
+- The invoice keeps every applied offer; the Odoo sheet is unchanged (discount 0 for paid pieces,
+  100 for free pieces, the regular discount for the rest).
+- Department scope (e.g. a discount on jeans only) is postponed; it needs the Product Category column
+  in the Odoo item list export.
+
 ## Open items
 
 1. Items without discount: also excluded from the offer? (Today: yes, they sell at the price after.)

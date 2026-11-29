@@ -19,6 +19,10 @@ export interface Employee {
   readonly inBranch: boolean;
 }
 
+export interface ConfigOffer extends Offer {
+  readonly name: string;
+}
+
 export interface AppConfig {
   readonly account: {
     readonly id: string;
@@ -29,7 +33,8 @@ export interface AppConfig {
   };
   readonly branch: { readonly id: string; readonly code: string; readonly posName: string } | null;
   readonly defaultDiscountPercent: number;
-  readonly offer: (Offer & { readonly name: string }) | null;
+  /** Every offer running today; the seller applies one or more of them with the customer. */
+  readonly offers: readonly ConfigOffer[];
   readonly paymentMethods: readonly BranchPaymentMethod[];
   readonly employees: readonly Employee[];
   readonly catalogVersion: string;
@@ -61,10 +66,35 @@ interface BootstrapRow {
   account: { id: string; kind: 'admin' | 'branch'; label: string; must_change_pin?: boolean };
   branch: { id: string; code: string; pos_name: string } | null;
   default_discount_percent: number;
-  offer: { id: string; code: string; name: string; buy_qty: number; pay_qty: number } | null;
+  offers?: OfferRow[];
+  /** Servers before several offers sent one. */
+  offer?: OfferRow | null;
   payment_methods: { id: string; name: string; name_ar: string | null; kind: PaymentMethod['kind']; journal: string }[];
   employees: { id: string; name: string; in_branch: boolean }[];
   catalog_version: string;
+}
+
+interface OfferRow {
+  id: string;
+  code: string;
+  name: string;
+  buy_qty: number;
+  pay_qty: number;
+}
+
+const toOffer = (row: OfferRow): ConfigOffer => ({
+  id: row.id,
+  code: row.code,
+  name: row.name,
+  buyQty: row.buy_qty,
+  payQty: row.pay_qty,
+});
+
+/** A config saved on the phone by the previous version has one "offer" instead of "offers". */
+function upgradeSavedConfig(saved: AppConfig & { offer?: ConfigOffer | null }): AppConfig {
+  if (Array.isArray(saved.offers)) return saved;
+  const { offer, ...rest } = saved;
+  return { ...rest, offers: offer ? [offer] : [] };
 }
 
 /** [barcode, item_code, size, list_price, sale_price, discountable, name] */
@@ -80,15 +110,7 @@ function toConfig(row: BootstrapRow): AppConfig {
     },
     branch: row.branch ? { id: row.branch.id, code: row.branch.code, posName: row.branch.pos_name } : null,
     defaultDiscountPercent: Number(row.default_discount_percent),
-    offer: row.offer
-      ? {
-          id: row.offer.id,
-          code: row.offer.code,
-          name: row.offer.name,
-          buyQty: row.offer.buy_qty,
-          payQty: row.offer.pay_qty,
-        }
-      : null,
+    offers: (row.offers ?? (row.offer ? [row.offer] : [])).map(toOffer),
     paymentMethods: row.payment_methods.map((method) => ({
       code: method.id,
       kind: method.kind,
@@ -149,7 +171,7 @@ export async function loadAppData(
   } catch (error) {
     const saved = await idbGet<AppConfig>(configKey);
     if (!saved) throw error;
-    config = saved;
+    config = upgradeSavedConfig(saved);
     offline = true;
   }
 

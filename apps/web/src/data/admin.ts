@@ -89,7 +89,7 @@ export interface OfferRow {
 export async function loadSettings(): Promise<{ defaultDiscountPercent: number; offers: OfferRow[] }> {
   const [setting, offers] = await Promise.all([
     supabase.from('app_settings').select('value').eq('key', 'default_discount_percent').maybeSingle(),
-    supabase.from('offers').select('id, name, buy_qty, pay_qty, is_active').order('created_at'),
+    supabase.from('offers').select('id, name, buy_qty, pay_qty, is_active').order('pay_qty').order('buy_qty'),
   ]);
   const value = (unwrap(setting) as { value: number } | null)?.value ?? 30;
   return {
@@ -116,17 +116,36 @@ export async function saveDefaultDiscount(percent: number): Promise<void> {
   );
 }
 
-export async function saveOffer(offer: OfferRow): Promise<void> {
+/** Starts or stops an offer; branch phones pick it up the next time they open the app. */
+export async function setOfferActive(offerId: string, active: boolean): Promise<void> {
+  unwrap(
+    await supabase.from('offers').update({ is_active: active, updated_at: new Date().toISOString() }).eq('id', offerId),
+  );
+}
+
+/**
+ * Adds a "pay X, get Y free" offer and starts it. If the same offer already exists (stopped), it is
+ * started again instead, so past invoices and the new ones point to the same offer.
+ */
+export async function addOffer(payQty: number, freeQty: number): Promise<void> {
+  const buyQty = payQty + freeQty;
+  const name = `${payQty}+${freeQty}`;
+  const existing = unwrap(
+    await supabase.from('offers').select('id').eq('buy_qty', buyQty).eq('pay_qty', payQty).limit(1).maybeSingle(),
+  ) as { id: string } | null;
+  if (existing) {
+    unwrap(
+      await supabase
+        .from('offers')
+        .update({ is_active: true, name, updated_at: new Date().toISOString() })
+        .eq('id', existing.id),
+    );
+    return;
+  }
   unwrap(
     await supabase
       .from('offers')
-      .update({
-        buy_qty: offer.buyQty,
-        pay_qty: offer.payQty,
-        is_active: offer.isActive,
-        name: `Buy ${offer.buyQty} pay ${offer.payQty}`,
-      })
-      .eq('id', offer.id),
+      .insert({ code: `P${payQty}F${freeQty}`, name, buy_qty: buyQty, pay_qty: payQty, is_active: true }),
   );
 }
 

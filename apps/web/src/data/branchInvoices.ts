@@ -22,7 +22,8 @@ interface InvoiceRow {
   sales_person_id: string;
   customer_mobile: string | null;
   customer_name: string | null;
-  offer: Invoice['offer'];
+  /** A list of offers; one offer object for invoices from the previous version. */
+  offer: unknown;
   unit_count: number;
   list_total: number;
   sale_total: number;
@@ -67,10 +68,18 @@ function lineFrom(row: InvoiceRow['invoice_lines'][number]): PricedUnit {
     salePrice: Number(row.sale_price),
     discountable: row.discountable,
     treatment: row.treatment,
+    // Lines on the server do not record which offer a piece was in; reports and the sheet do not need it.
+    offerId: null,
     discountPercent: Number(row.discount_percent),
     discountAmount: Number(row.discount_amount),
     finalPrice: Number(row.final_price),
   };
+}
+
+function offersOf(value: unknown): Invoice['offers'] {
+  if (Array.isArray(value)) return value as Invoice['offers'];
+  if (value && typeof value === 'object' && 'offer' in value) return [value as Invoice['offers'][number]];
+  return [];
 }
 
 function fromRow(row: InvoiceRow, branchCode: string): ReportInvoice {
@@ -85,7 +94,7 @@ function fromRow(row: InvoiceRow, branchCode: string): ReportInvoice {
     salesPersonId: row.sales_person_id,
     customer: { mobile: row.customer_mobile ?? '', name: row.customer_name ?? '' },
     lines: [...row.invoice_lines].sort((a, b) => a.seq - b.seq).map(lineFrom),
-    offer: row.offer,
+    offers: offersOf(row.offer),
     totals: {
       unitCount: row.unit_count,
       listTotal: Number(row.list_total),
@@ -111,6 +120,7 @@ export function fromPending({ payload, lastError }: PendingInvoice, branchCode: 
   return fromRow(
     {
       ...payload,
+      offer: 'offers' in payload ? payload.offers : (payload as { offer?: unknown }).offer,
       customer_mobile: payload.customer_mobile || null,
       customer_name: payload.customer_name || null,
       status: 'completed',
