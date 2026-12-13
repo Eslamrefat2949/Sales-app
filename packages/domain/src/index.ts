@@ -37,6 +37,7 @@ export {
 } from './payments.ts';
 export {
   formatInvoiceNumber,
+  invoiceTotal,
   parseInvoiceNumber,
   voidBlocker,
   voidInvoice,

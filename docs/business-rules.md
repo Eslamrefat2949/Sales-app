@@ -281,6 +281,14 @@ Implemented in `packages/domain/src/offer.ts`, `pricing.ts` and `cart.ts`.
 - Department scope (e.g. a discount on jeans only) is postponed; it needs the Product Category column
   in the Odoo item list export.
 
+## Shipping (13 Dec 2026)
+
+- At checkout the seller can add **shipping (delivery)** with its amount. It is optional and not a
+  piece: the invoice total and the payments include it, the receipt, report and closing photo show it.
+- In the Odoo sheet an order with shipping gets one more line: the shipping product (internal
+  reference **O172410**, changeable in Management > Settings), qty 1, price_unit = the shipping amount,
+  discount 0. Odoo's order total is then the pieces plus shipping, equal to the payments.
+
 ## Open items
 
 1. Items without discount: also excluded from the offer? (Today: yes, they sell at the price after.)

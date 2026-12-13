@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { searchCatalog } from '../src/catalog.ts';
 import { normalizeEgyptianMobile } from '../src/customer.ts';
 import { DomainError } from '../src/errors.ts';
-import { formatInvoiceNumber, parseInvoiceNumber, voidBlocker, voidInvoice, type Invoice } from '../src/invoice.ts';
+import {
+  formatInvoiceNumber,
+  invoiceTotal,
+  parseInvoiceNumber,
+  voidBlocker,
+  voidInvoice,
+  type Invoice,
+} from '../src/invoice.ts';
 import { fromPounds } from '../src/money.ts';
 import { settlePayments, type PaymentMethod } from '../src/payments.ts';
 import { buildSalesReport } from '../src/reports.ts';
@@ -142,6 +149,7 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
       offerDiscountTotal: 0,
       total: 140000,
     },
+    shipping: 0,
     payments: [{ methodCode: 'CASH', amount: 140000 }],
     change: 0,
     status: 'completed',
@@ -197,6 +205,7 @@ describe('buildSalesReport', () => {
       invoiceCount: 2,
       unitCount: 8,
       total: 341000,
+      shipping: 0,
       averageInvoice: 170500,
       unitsPerInvoice: 4,
       byPaymentMethod: { CASH: 191000, VISA: 150000 },
@@ -217,6 +226,17 @@ describe('buildSalesReport', () => {
       byPaymentMethod: { VISA: 150000, CASH: 51000 },
     });
     expect(Object.keys(report.byDevice)).toEqual(['M1', 'M2']);
+  });
+
+  it('counts shipping in what was collected and shows it on its own', () => {
+    const withShipping = invoice({
+      number: 'OCT-APP-000004',
+      shipping: 7500,
+      payments: [{ methodCode: 'CASH', amount: 147500 }],
+    });
+    const { overall } = buildSalesReport([withShipping]);
+    expect(overall).toMatchObject({ total: 147500, shipping: 7500, byPaymentMethod: { CASH: 147500 } });
+    expect(invoiceTotal(withShipping)).toBe(147500);
   });
 
   it('returns zeros for an empty day', () => {

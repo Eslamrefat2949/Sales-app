@@ -28,6 +28,7 @@ import {
   loadSettings,
   saveDefaultDiscount,
   setOfferActive,
+  saveShippingCode,
   addOffer,
   setAccountPin,
   setItemsDiscountable,
@@ -679,6 +680,7 @@ function Settings() {
   const { t } = useI18n();
   const notify = useNotify();
   const [discount, setDiscount] = useState('');
+  const [shippingCode, setShippingCode] = useState('');
   const [offers, setOffers] = useState<OfferRow[]>([]);
   const [pay, setPay] = useState('1');
   const [free, setFree] = useState('1');
@@ -688,6 +690,7 @@ function Settings() {
     loadSettings()
       .then((settings) => {
         setDiscount(String(settings.defaultDiscountPercent));
+        setShippingCode(settings.shippingCode);
         setOffers(settings.offers);
       })
       .catch(() => notify(t.genericError, 'error'));
@@ -696,12 +699,14 @@ function Settings() {
 
   const saveDiscount = async () => {
     const percent = Number(normalizeDigits(discount));
-    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    const code = shippingCode.trim().toUpperCase();
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100 || code === '') {
       notify(t.genericError, 'error');
       return;
     }
     try {
       await saveDefaultDiscount(percent);
+      await saveShippingCode(code);
       notify(t.settingsSaved, 'success');
     } catch {
       notify(t.genericError, 'error');
@@ -816,6 +821,17 @@ function Settings() {
             dir="ltr"
             className="h-13 rounded-2xl border border-line bg-surface-2 px-4 font-display text-2xl font-semibold"
           />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-muted">{t.shippingCodeLabel}</span>
+          <input
+            value={shippingCode}
+            onChange={(event) => setShippingCode(event.target.value)}
+            dir="ltr"
+            autoComplete="off"
+            className="h-13 rounded-2xl border border-line bg-surface-2 px-4 font-mono text-xl font-semibold uppercase"
+          />
+          <span className="text-xs text-muted">{t.shippingCodeHint}</span>
         </label>
         <button
           type="button"

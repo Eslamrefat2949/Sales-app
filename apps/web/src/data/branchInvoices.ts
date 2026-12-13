@@ -29,7 +29,9 @@ interface InvoiceRow {
   sale_total: number;
   default_discount_total: number;
   offer_discount_total: number;
+  /** Pieces plus shipping. */
   total: number;
+  shipping_amount?: number | null;
   change_given: number;
   status: Invoice['status'];
   void_reason: string | null;
@@ -55,7 +57,7 @@ interface InvoiceRow {
 const INVOICE_COLUMNS =
   'number, device_id, business_date, sold_at, sales_person_id, customer_mobile, customer_name, offer, unit_count, ' +
   'list_total, sale_total, default_discount_total, offer_discount_total, total, change_given, status, void_reason, ' +
-  'voided_at, export_batch_id, invoice_lines(*), invoice_payments(method_id, amount, journal), ' +
+  'voided_at, export_batch_id, shipping_amount, invoice_lines(*), invoice_payments(method_id, amount, journal), ' +
   'sales_person:employees(odoo_name)';
 
 function lineFrom(row: InvoiceRow['invoice_lines'][number]): PricedUnit {
@@ -83,6 +85,7 @@ function offersOf(value: unknown): Invoice['offers'] {
 }
 
 function fromRow(row: InvoiceRow, branchCode: string): ReportInvoice {
+  const shipping = Number(row.shipping_amount ?? 0);
   return {
     number: row.number,
     branchCode,
@@ -101,8 +104,10 @@ function fromRow(row: InvoiceRow, branchCode: string): ReportInvoice {
       saleTotal: Number(row.sale_total),
       defaultDiscountTotal: Number(row.default_discount_total),
       offerDiscountTotal: Number(row.offer_discount_total),
-      total: Number(row.total),
+      // The server keeps the invoice total (pieces + shipping); the totals here are the pieces only.
+      total: Number(row.total) - shipping,
     },
+    shipping,
     payments: row.invoice_payments.map((payment) => ({
       methodCode: payment.method_id,
       amount: Number(payment.amount),
@@ -270,15 +275,25 @@ export function cairoWallClock(iso: string): Date {
   return new Date(Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second')));
 }
 
+/** A line of the Odoo sheet: a piece, or the shipping charged on the order. */
+interface SheetLine {
+  readonly barcode: string;
+  readonly priceUnit: number;
+  readonly discount: number;
+}
+
 /**
  * One row per piece. Order fields (date, customer, sales person) on the first row of each order;
  * each payment on its own row from the first row down. price_unit is the price on the system and
  * discount the line discount in percent (30, 0 or 100), so Odoo computes the same total.
+ * Shipping is one more line on the order: the shipping product, price_unit = the shipping amount,
+ * discount 0, so the payments still add up to the order total in Odoo.
  */
 export function buildOdooRows(
   invoices: readonly ReportInvoice[],
   journalByMethod: ReadonlyMap<string, string>,
   employeeName: ReadonlyMap<string, string>,
+  shippingCode: string,
 ): Row[] {
   const header: Row = [
     'order_ref',
@@ -295,9 +310,15 @@ export function buildOdooRows(
   ].map((value) => ({ value, fontWeight: 'bold' as const }));
   const rows: Row[] = [header];
   for (const invoice of [...invoices].sort((a, b) => a.number.localeCompare(b.number))) {
-    const count = Math.max(invoice.lines.length, invoice.payments.length);
+    const sheetLines: SheetLine[] = invoice.lines.map((line) => ({
+      barcode: line.barcode,
+      priceUnit: line.salePrice,
+      discount: line.discountPercent,
+    }));
+    if (invoice.shipping > 0) sheetLines.push({ barcode: shippingCode, priceUnit: invoice.shipping, discount: 0 });
+    const count = Math.max(sheetLines.length, invoice.payments.length);
     for (let index = 0; index < count; index += 1) {
-      const line = invoice.lines[index];
+      const line = sheetLines[index];
       const payment = invoice.payments[index];
       const first = index === 0;
       rows.push([
@@ -307,11 +328,11 @@ export function buildOdooRows(
         first ? { value: cairoWallClock(invoice.createdAt), type: Date, format: 'yyyy-mm-dd hh:mm:ss' } : null,
         first ? invoice.customer.name || null : null,
         first ? invoice.customer.mobile || null : null,
-        line ? pounds(line.salePrice) : null,
+        line ? pounds(line.priceUnit) : null,
         payment ? pounds(payment.amount) : null,
         payment ? (journalByMethod.get(payment.methodCode) ?? payment.methodCode) : null,
         first ? (invoice.salesPersonName ?? employeeName.get(invoice.salesPersonId) ?? null) : null,
-        line ? line.discountPercent : null,
+        line ? line.discount : null,
       ]);
     }
   }
@@ -370,7 +391,7 @@ export function closingFileStem(config: AppConfig, batch: Pick<ExportBatch, 'fir
 export async function odooSheet(config: AppConfig, closed: ClosedDay): Promise<{ blob: Blob; fileName: string }> {
   const journals = new Map(config.paymentMethods.map((method) => [method.code, method.journal]));
   const employees = new Map(config.employees.map((employee) => [employee.id, employee.name]));
-  const blob = await writeXlsxFile(buildOdooRows(closed.invoices, journals, employees)).toBlob();
+  const blob = await writeXlsxFile(buildOdooRows(closed.invoices, journals, employees, config.shippingCode)).toBlob();
   return { blob, fileName: `${closingFileStem(config, closed.batch)}.xlsx` };
 }
 

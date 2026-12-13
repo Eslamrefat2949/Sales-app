@@ -17,6 +17,8 @@ export interface ClosingPhotoData {
   readonly closedLine: string;
   readonly totalLabel: string;
   readonly total: string;
+  /** "Includes shipping 150 EGP", or null when nothing was shipped. */
+  readonly shippingLine: string | null;
   readonly currency: string;
   readonly tiles: readonly { readonly label: string; readonly value: string }[];
   readonly paymentsTitle: string;
@@ -69,6 +71,7 @@ export function closingPhotoData(t: Messages, lang: Lang, config: AppConfig, clo
     closedLine: t.photoClosedAt(closedAt),
     totalLabel: t.sales,
     total: formatMoney(summary.total),
+    shippingLine: summary.shipping > 0 ? t.includesShipping(money(summary.shipping)) : null,
     currency: t.currency,
     tiles: [
       { label: t.invoicesLabel, value: String(summary.invoiceCount) },
@@ -191,8 +194,9 @@ export async function renderClosingPhoto(data: ClosingPhotoData): Promise<Blob> 
   const colors = palette();
   const paymentsHeight = CARD_HEAD + Math.max(1, data.payments.length) * ROW + CARD_FOOT;
   const peopleHeight = CARD_HEAD + Math.max(1, data.people.length) * PERSON_ROW + CARD_FOOT;
+  const totalHeight = TOTAL + (data.shippingLine ? 44 : 0);
   const height =
-    PAD + HERO + GAP + TOTAL + GAP + TILE * 2 + 24 + GAP + paymentsHeight + GAP + peopleHeight + FOOTER + PAD;
+    PAD + HERO + GAP + totalHeight + GAP + TILE * 2 + 24 + GAP + paymentsHeight + GAP + peopleHeight + FOOTER + PAD;
 
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
@@ -282,7 +286,7 @@ export async function renderClosingPhoto(data: ClosingPhotoData): Promise<Blob> 
 
   // Total.
   y += HERO + GAP;
-  card(ctx, left, y, right - left, TOTAL, colors.surface);
+  card(ctx, left, y, right - left, totalHeight, colors.surface);
   drawText(ctx, data.totalLabel, start, y + 72, { font: `500 32px ${UI}`, color: colors.muted, align: startAlign });
   ctx.font = `600 104px ${DISPLAY}`;
   ctx.direction = 'ltr';
@@ -301,8 +305,16 @@ export async function renderClosingPhoto(data: ClosingPhotoData): Promise<Blob> 
     align: 'left',
   });
 
+  if (data.shippingLine) {
+    drawText(ctx, data.shippingLine, start, y + 236, {
+      font: `500 28px ${UI}`,
+      color: colors.muted,
+      align: startAlign,
+    });
+  }
+
   // Tiles: invoices, pieces, average, voided.
-  y += TOTAL + GAP;
+  y += totalHeight + GAP;
   const tileWidth = (right - left - 24) / 2;
   data.tiles.forEach((tile, index) => {
     const column = rtl ? 1 - (index % 2) : index % 2;

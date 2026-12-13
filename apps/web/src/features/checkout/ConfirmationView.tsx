@@ -1,4 +1,4 @@
-import type { Invoice } from '@ravin-sales/domain';
+import { invoiceTotal, type Invoice } from '@ravin-sales/domain';
 import { Icon } from '../../components/Icon.tsx';
 import { Price } from '../../components/Price.tsx';
 import type { AppConfig } from '../../data/appData.ts';
@@ -40,9 +40,15 @@ export function ConfirmationView({
         <div className="flex items-baseline justify-between">
           <span className="text-muted">{t.total}</span>
           <span className="font-display text-2xl font-semibold">
-            <Price amount={invoice.totals.total} />
+            <Price amount={invoiceTotal(invoice)} />
           </span>
         </div>
+        {invoice.shipping > 0 ? (
+          <div className="flex justify-between text-sm">
+            <span className="text-muted">{t.shipping}</span>
+            <Price amount={invoice.shipping} />
+          </div>
+        ) : null}
         <ul className="flex flex-col gap-1 text-sm">
           {invoice.payments.map((payment) => (
             <li key={payment.methodCode} className="flex justify-between">

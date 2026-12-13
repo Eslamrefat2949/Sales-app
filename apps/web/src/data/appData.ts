@@ -33,6 +33,8 @@ export interface AppConfig {
   };
   readonly branch: { readonly id: string; readonly code: string; readonly posName: string } | null;
   readonly defaultDiscountPercent: number;
+  /** Odoo product (internal reference) that shipping is recorded on in the import sheet. */
+  readonly shippingCode: string;
   /** Every offer running today; the seller applies one or more of them with the customer. */
   readonly offers: readonly ConfigOffer[];
   readonly paymentMethods: readonly BranchPaymentMethod[];
@@ -67,6 +69,7 @@ interface BootstrapRow {
   branch: { id: string; code: string; pos_name: string } | null;
   default_discount_percent: number;
   offers?: OfferRow[];
+  shipping_product_code?: string | null;
   /** Servers before several offers sent one. */
   offer?: OfferRow | null;
   payment_methods: { id: string; name: string; name_ar: string | null; kind: PaymentMethod['kind']; journal: string }[];
@@ -82,6 +85,9 @@ interface OfferRow {
   pay_qty: number;
 }
 
+/** The shipping product in RAVIN's Odoo; admins can change it in Management > Settings. */
+export const DEFAULT_SHIPPING_CODE = 'O172410';
+
 const toOffer = (row: OfferRow): ConfigOffer => ({
   id: row.id,
   code: row.code,
@@ -91,10 +97,15 @@ const toOffer = (row: OfferRow): ConfigOffer => ({
 });
 
 /** A config saved on the phone by the previous version has one "offer" instead of "offers". */
-function upgradeSavedConfig(saved: AppConfig & { offer?: ConfigOffer | null }): AppConfig {
-  if (Array.isArray(saved.offers)) return saved;
+function upgradeSavedConfig(
+  saved: Omit<AppConfig, 'shippingCode'> & { shippingCode?: string; offer?: ConfigOffer | null },
+): AppConfig {
   const { offer, ...rest } = saved;
-  return { ...rest, offers: offer ? [offer] : [] };
+  return {
+    ...rest,
+    offers: Array.isArray(saved.offers) ? saved.offers : offer ? [offer] : [],
+    shippingCode: saved.shippingCode || DEFAULT_SHIPPING_CODE,
+  };
 }
 
 /** [barcode, item_code, size, list_price, sale_price, discountable, name] */
@@ -111,6 +122,7 @@ function toConfig(row: BootstrapRow): AppConfig {
     branch: row.branch ? { id: row.branch.id, code: row.branch.code, posName: row.branch.pos_name } : null,
     defaultDiscountPercent: Number(row.default_discount_percent),
     offers: (row.offers ?? (row.offer ? [row.offer] : [])).map(toOffer),
+    shippingCode: row.shipping_product_code?.trim() || DEFAULT_SHIPPING_CODE,
     paymentMethods: row.payment_methods.map((method) => ({
       code: method.id,
       kind: method.kind,

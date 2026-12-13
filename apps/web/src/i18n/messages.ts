@@ -120,6 +120,12 @@ const en = {
   finalPriceNote: 'Final price is set in the cart if the offer applies.',
 
   backToCart: 'Back to cart',
+  addShipping: 'Add shipping (delivery)',
+  shippingAmount: 'Shipping amount',
+  removeShipping: 'Remove shipping',
+  invalidShipping: 'Check the shipping amount.',
+  includesShipping: (amount: string) => `Includes shipping ${amount}`,
+  shipping: 'Shipping',
   salesPerson: 'Sales person',
   choose: 'Choose…',
   noStaff: 'No sales people on this branch yet. Ask management to add them.',
@@ -279,6 +285,8 @@ const en = {
   staffDone: (added: number, left: number, active: number) =>
     `Done: ${added} new, ${left} marked as left. ${active} active sales people in all branches.`,
   defaultDiscount: 'Default discount (%)',
+  shippingCodeLabel: 'Shipping product code in Odoo',
+  shippingCodeHint: 'Orders with shipping get one more line in the Odoo sheet with this product.',
   offersTitle: 'Offers',
   offersAdminHint:
     'Every running offer shows on the branch phones and the seller chooses one with the customer: one offer per invoice.',
@@ -433,6 +441,12 @@ const ar: Messages = {
   finalPriceNote: 'السعر النهائي بيتحدد في السلة لو العرض اتطبق.',
 
   backToCart: 'رجوع للسلة',
+  addShipping: 'ضيف شحن (توصيل)',
+  shippingAmount: 'مبلغ الشحن',
+  removeShipping: 'شيل الشحن',
+  invalidShipping: 'راجع مبلغ الشحن.',
+  includesShipping: (amount) => `منها شحن ${amount}`,
+  shipping: 'الشحن',
   salesPerson: 'السيلز بيرسون',
   choose: 'اختار…',
   noStaff: 'مفيش سيلز على الفرع ده لسه. كلّم الإدارة تضيفهم.',
@@ -589,6 +603,8 @@ const ar: Messages = {
   staffDone: (added, left, active) =>
     `خلص: ${added} جديد، ${left} اتسجلوا إنهم سابوا. عدد السيلز النشطين في كل الفروع ${active}.`,
   defaultDiscount: 'الخصم الافتراضي (%)',
+  shippingCodeLabel: 'كود منتج الشحن في أودو',
+  shippingCodeHint: 'الأوردر اللي فيه شحن بيتزاد له سطر في شيت أودو بالكود ده.',
   offersTitle: 'العروض',
   offersAdminHint:
     'كل العروض الشغالة بتظهر على موبايلات الفروع، والبائع بيختار منهم عرض واحد مع العميل: عرض واحد بس على الفاتورة.',

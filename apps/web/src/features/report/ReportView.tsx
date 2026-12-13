@@ -1,4 +1,4 @@
-import { buildSalesReport, type SalesSummary } from '@ravin-sales/domain';
+import { buildSalesReport, invoiceTotal, type SalesSummary } from '@ravin-sales/domain';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';
 import { Code, Price } from '../../components/Price.tsx';
@@ -152,6 +152,11 @@ export function ReportView({ config, sync }: { readonly config: AppConfig; reado
               <AnimatedMoney amount={summary.total} />{' '}
               <span className="text-lg font-medium text-white/80">{t.currency}</span>
             </div>
+            {summary.shipping > 0 ? (
+              <div className="text-sm text-white/85">
+                {t.includesShipping(`${formatMoney(summary.shipping)} ${t.currency}`)}
+              </div>
+            ) : null}
           </div>
           <button
             type="button"
@@ -403,7 +408,7 @@ function InvoiceRow({
           </div>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Price amount={invoice.totals.total} className="font-display font-semibold" />
+          <Price amount={invoiceTotal(invoice)} className="font-display font-semibold" />
           {badge ? (
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}>
               {badge.text}
@@ -491,6 +496,7 @@ function buildSummaryText(
     t.summaryTitle(branch, date),
     scopeLabel,
     `${t.sales}: ${money(summary.total)}`,
+    ...(summary.shipping > 0 ? [`${t.shipping}: ${money(summary.shipping)}`] : []),
     `${t.invoicesLabel}: ${summary.invoiceCount} · ${t.piecesLabel}: ${summary.unitCount}`,
     `${t.averageInvoice}: ${money(summary.averageInvoice)}`,
     ...Object.entries(summary.byPaymentMethod).map(([code, amount]) => `${label(code)}: ${money(amount)}`),

@@ -1,5 +1,5 @@
 import type { CartTotals, Invoice, OfferApplication, PaymentLine, PricedUnit } from '@ravin-sales/domain';
-import { formatInvoiceNumber } from '@ravin-sales/domain';
+import { formatInvoiceNumber, invoiceTotal } from '@ravin-sales/domain';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { idbGet, idbSet } from '../lib/idb.ts';
 import { readJson, writeJson } from '../lib/storage.ts';
@@ -23,7 +23,9 @@ export interface InvoicePayload {
   readonly sale_total: number;
   readonly default_discount_total: number;
   readonly offer_discount_total: number;
+  /** Pieces plus shipping: what the payments add up to. */
   readonly total: number;
+  readonly shipping_amount: number;
   readonly change_given: number;
   readonly lines: readonly {
     seq: number;
@@ -94,7 +96,8 @@ export function toPayload(
     sale_total: totals.saleTotal,
     default_discount_total: totals.defaultDiscountTotal,
     offer_discount_total: totals.offerDiscountTotal,
-    total: totals.total,
+    total: invoiceTotal(invoice),
+    shipping_amount: invoice.shipping,
     change_given: invoice.change,
     lines: invoice.lines.map((line) => ({
       seq: line.seq,

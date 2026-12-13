@@ -12,6 +12,8 @@ export interface CheckoutResult {
   readonly customer: { readonly mobile: string; readonly name: string };
   readonly payments: readonly PaymentLine[];
   readonly change: number;
+  /** Shipping charged on top of the pieces (0 when the customer takes them). */
+  readonly shipping: number;
 }
 
 interface CheckoutViewProps {
@@ -41,7 +43,12 @@ function toPaymentLines(rows: readonly PaymentRow[]): PaymentLine[] | null {
 export function CheckoutView({ config, priced, onBack, onConfirm }: CheckoutViewProps) {
   const { t, lang } = useI18n();
   const methods = config.paymentMethods;
-  const total = priced.totals.total;
+  const goodsTotal = priced.totals.total;
+  // Shipping is optional: most customers take the pieces with them.
+  const [shippingOpen, setShippingOpen] = useState(false);
+  const [shippingInput, setShippingInput] = useState('');
+  const shipping = shippingOpen ? parseAmount(shippingInput) : 0;
+  const total = goodsTotal + (shipping ?? 0);
   const [salesPersonId, setSalesPersonId] = useState(() => {
     const last = readJson<string>('last-sales-person', '');
     return config.employees.some((employee) => employee.id === last && employee.inBranch) ? last : '';
@@ -86,7 +93,21 @@ export function CheckoutView({ config, priced, onBack, onConfirm }: CheckoutView
     ]);
   };
 
-  const blocker = !salesPersonId ? t.needSalesPerson : mobileInvalid ? t.checkMobile : null;
+  /** With one payment row, the amount follows the total when shipping changes. */
+  const changeShipping = (open: boolean, value: string) => {
+    setShippingOpen(open);
+    setShippingInput(value);
+    const nextTotal = goodsTotal + (open ? (parseAmount(value) ?? 0) : 0);
+    setRows((current) => (current.length === 1 ? [{ ...current[0]!, amount: moneyToInput(nextTotal) }] : current));
+  };
+
+  const blocker = !salesPersonId
+    ? t.needSalesPerson
+    : mobileInvalid
+      ? t.checkMobile
+      : shipping === null
+        ? t.invalidShipping
+        : null;
   const canConfirm = blocker === null && settlement?.ok === true;
   // One invoice per tap: the button stays locked while the invoice is being saved.
   const [submitting, setSubmitting] = useState(false);
@@ -122,6 +143,7 @@ export function CheckoutView({ config, priced, onBack, onConfirm }: CheckoutView
           customer: { mobile: mobile ?? '', name: name.trim() },
           payments: settlement.payments,
           change: settlement.change,
+          shipping: shipping ?? 0,
         }).finally(() => setSubmitting(false));
       }}
     >
@@ -141,6 +163,11 @@ export function CheckoutView({ config, priced, onBack, onConfirm }: CheckoutView
         <div className="font-display text-4xl font-semibold">
           <AnimatedMoney amount={total} /> <span className="text-lg font-medium text-white/80">{t.currency}</span>
         </div>
+        {shipping ? (
+          <div className="mt-1 text-sm text-white/85">
+            {t.includesShipping(`${formatMoney(shipping)} ${t.currency}`)}
+          </div>
+        ) : null}
       </div>
 
       <Card>
@@ -162,6 +189,43 @@ export function CheckoutView({ config, priced, onBack, onConfirm }: CheckoutView
           {branchStaff.length === 0 ? <p className="mt-2 text-sm text-danger">{t.noStaff}</p> : null}
         </Field>
       </Card>
+
+      {shippingOpen ? (
+        <Card>
+          <Field id="shipping-amount" label={t.shippingAmount} hint={shipping === null ? t.invalidShipping : null}>
+            <div className="flex gap-2">
+              <input
+                id="shipping-amount"
+                value={shippingInput}
+                onChange={(event) => changeShipping(true, event.target.value)}
+                inputMode="decimal"
+                autoComplete="off"
+                autoFocus
+                dir="ltr"
+                placeholder="0"
+                className="tabular h-12 min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 font-mono text-lg focus:border-primary focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label={t.removeShipping}
+                onClick={() => changeShipping(false, '')}
+                className="press flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          </Field>
+        </Card>
+      ) : (
+        <button
+          type="button"
+          onClick={() => changeShipping(true, '')}
+          className="press flex items-center gap-2 self-start rounded-xl px-1 text-sm font-semibold text-primary"
+        >
+          <Icon name="plus" className="h-4 w-4" />
+          {t.addShipping}
+        </button>
+      )}
 
       <Card>
         <fieldset className="flex min-w-0 flex-col gap-2.5">

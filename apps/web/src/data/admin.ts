@@ -86,14 +86,20 @@ export interface OfferRow {
   readonly isActive: boolean;
 }
 
-export async function loadSettings(): Promise<{ defaultDiscountPercent: number; offers: OfferRow[] }> {
-  const [setting, offers] = await Promise.all([
+export async function loadSettings(): Promise<{
+  defaultDiscountPercent: number;
+  shippingCode: string;
+  offers: OfferRow[];
+}> {
+  const [setting, shipping, offers] = await Promise.all([
     supabase.from('app_settings').select('value').eq('key', 'default_discount_percent').maybeSingle(),
+    supabase.from('app_settings').select('value').eq('key', 'shipping_product_code').maybeSingle(),
     supabase.from('offers').select('id, name, buy_qty, pay_qty, is_active').order('pay_qty').order('buy_qty'),
   ]);
   const value = (unwrap(setting) as { value: number } | null)?.value ?? 30;
   return {
     defaultDiscountPercent: Number(value),
+    shippingCode: String((unwrap(shipping) as { value: string } | null)?.value ?? 'O172410'),
     offers: (
       unwrap(offers) as { id: string; name: string; buy_qty: number; pay_qty: number; is_active: boolean }[]
     ).map((row) => ({
@@ -113,6 +119,19 @@ export async function saveDefaultDiscount(percent: number): Promise<void> {
       .from('app_settings')
       .update({ value: percent, updated_at: new Date().toISOString(), updated_by: data.user?.id ?? null })
       .eq('key', 'default_discount_percent'),
+  );
+}
+
+/** The Odoo product that shipping lines go on in the import sheet. */
+export async function saveShippingCode(code: string): Promise<void> {
+  const { data } = await supabase.auth.getUser();
+  unwrap(
+    await supabase.from('app_settings').upsert({
+      key: 'shipping_product_code',
+      value: code,
+      updated_at: new Date().toISOString(),
+      updated_by: data.user?.id ?? null,
+    }),
   );
 }
 

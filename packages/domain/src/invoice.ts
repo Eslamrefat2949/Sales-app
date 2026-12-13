@@ -1,5 +1,6 @@
 import { DomainError } from './errors.ts';
 import type { PaymentLine } from './payments.ts';
+import type { Money } from './money.ts';
 import type { CartTotals, OfferApplication, PricedUnit } from './pricing.ts';
 
 export interface InvoiceNumberParts {
@@ -48,7 +49,10 @@ export interface Invoice {
   readonly lines: readonly PricedUnit[];
   /** Offers active on the invoice, in the order they were applied. */
   readonly offers: readonly OfferApplication[];
+  /** Totals of the pieces (goods only). */
   readonly totals: CartTotals;
+  /** Shipping charged to the customer on top of the pieces; 0 when the customer takes the pieces. */
+  readonly shipping: Money;
   readonly payments: readonly PaymentLine[];
   readonly change: number;
   readonly status: InvoiceStatus;
@@ -75,4 +79,9 @@ export function voidInvoice(invoice: Invoice, businessDate: string, reason: stri
   const blocker = voidBlocker(invoice, businessDate, reason);
   if (blocker) throw new DomainError('VOID_NOT_ALLOWED', `cannot void ${invoice.number}: ${blocker}`);
   return { ...invoice, status: 'voided', void: { reason: reason.trim(), at } };
+}
+
+/** What the customer pays for the invoice: the pieces plus shipping. Payments add up to this. */
+export function invoiceTotal(invoice: Pick<Invoice, 'totals' | 'shipping'>): Money {
+  return invoice.totals.total + (invoice.shipping ?? 0);
 }

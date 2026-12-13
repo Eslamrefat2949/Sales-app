@@ -53,6 +53,7 @@ export function BranchApp({ data }: { readonly data: LoadedData }) {
       totals: priced.totals,
       payments: result.payments,
       change: result.change,
+      shipping: result.shipping,
       status: 'completed',
       exportedAt: null,
       void: null,
