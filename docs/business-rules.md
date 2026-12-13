@@ -132,6 +132,9 @@ Implemented in `packages/domain/src/offer.ts`, `pricing.ts` and `cart.ts`.
 
 ## 10. Export to Odoo (POS Import)
 
+- Concept (rules, column dictionary, an example explained row by row) and two import-ready examples:
+  `docs/odoo/pos-import-concept.xlsx`, `docs/odoo/pos-import-example-1-order.xlsx`,
+  `docs/odoo/pos-import-example-several-orders.xlsx` (example orders OCT-APP-9900xx; staging only).
 - The branch downloads an Excel file in the POS Import format: `order_ref`, `product_barcode`, `qty`,
   `date`, `partner_name`, `partner_phone`, `price_unit`, `payment_amount`, `payment_method`,
   `salesperson`, plus a discount column (**OPEN:** final column name and format, being prepared).
