@@ -85,8 +85,11 @@ interface OfferRow {
   pay_qty: number;
 }
 
-/** The shipping product in RAVIN's Odoo; admins can change it in Management > Settings. */
-export const DEFAULT_SHIPPING_CODE = 'O172410';
+/**
+ * The shipping product in RAVIN's Odoo, written as the product_barcode of the shipping line (the POS
+ * Import module finds products by barcode). Admins can change it in Management > Settings.
+ */
+export const DEFAULT_SHIPPING_CODE = 'R225427';
 
 const toOffer = (row: OfferRow): ConfigOffer => ({
   id: row.id,

@@ -285,9 +285,15 @@ Implemented in `packages/domain/src/offer.ts`, `pricing.ts` and `cart.ts`.
 
 - At checkout the seller can add **shipping (delivery)** with its amount. It is optional and not a
   piece: the invoice total and the payments include it, the receipt, report and closing photo show it.
-- In the Odoo sheet an order with shipping gets one more line: the shipping product (internal
-  reference **O172410**, changeable in Management > Settings), qty 1, price_unit = the shipping amount,
+- In the Odoo sheet an order with shipping gets one more line: the shipping product (barcode
+  **R225427**, changeable in Management > Settings), qty 1, price_unit = the shipping amount,
   discount 0. Odoo's order total is then the pieces plus shipping, equal to the payments.
+- 14 Dec 2026: the code was O172410 at first, but the POS Import module finds products by barcode and
+  answered "Product not found: barcode=O172410", so it changed to R225427 (RAVIN's shipping product).
+  The closing sheet reads the code from the server when it is made, so a phone open since before a
+  change still writes the current code.
+- In Odoo 19 the shipping product must be Available in POS and Can be sold, of type Service, and carry
+  the same price-included tax as the pieces; otherwise Odoo rejects the order as "not fully paid".
 
 ## Open items
 

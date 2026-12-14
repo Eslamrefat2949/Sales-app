@@ -1,5 +1,6 @@
 import type { CatalogProduct, StaffRow } from '@ravin-sales/domain';
 import { supabase, unwrap } from '../lib/supabase.ts';
+import { DEFAULT_SHIPPING_CODE } from './appData.ts';
 
 export interface BranchToday {
   readonly branchId: string;
@@ -99,7 +100,7 @@ export async function loadSettings(): Promise<{
   const value = (unwrap(setting) as { value: number } | null)?.value ?? 30;
   return {
     defaultDiscountPercent: Number(value),
-    shippingCode: String((unwrap(shipping) as { value: string } | null)?.value ?? 'O172410'),
+    shippingCode: String((unwrap(shipping) as { value: string } | null)?.value ?? DEFAULT_SHIPPING_CODE),
     offers: (
       unwrap(offers) as { id: string; name: string; buy_qty: number; pay_qty: number; is_active: boolean }[]
     ).map((row) => ({

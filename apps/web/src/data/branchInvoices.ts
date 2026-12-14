@@ -1,5 +1,6 @@
 import type { Invoice, PricedUnit } from '@ravin-sales/domain';
 import writeXlsxFile, { type Row } from 'write-excel-file/browser';
+import { withTimeout } from '../lib/async.ts';
 import { safeFileName } from '../lib/files.ts';
 import { supabase, unwrap } from '../lib/supabase.ts';
 import type { AppConfig } from './appData.ts';
@@ -387,11 +388,31 @@ export function closingFileStem(config: AppConfig, batch: Pick<ExportBatch, 'fir
   return safeFileName(`${branch} - ${batchDates(batch)}`);
 }
 
+/**
+ * The shipping product code when the sheet is made. A phone left open since before an admin changed
+ * the code still writes the current one; offline or slow, it keeps the code it loaded.
+ */
+async function currentShippingCode(loaded: string): Promise<string> {
+  try {
+    const { data } = await withTimeout(
+      Promise.resolve(supabase.from('app_settings').select('value').eq('key', 'shipping_product_code').maybeSingle()),
+      4000,
+    );
+    const value = (data as { value: unknown } | null)?.value;
+    return (typeof value === 'string' && value.trim()) || loaded;
+  } catch {
+    return loaded;
+  }
+}
+
 /** The Odoo POS Import sheet of a close, named after the branch and the sale date. */
 export async function odooSheet(config: AppConfig, closed: ClosedDay): Promise<{ blob: Blob; fileName: string }> {
   const journals = new Map(config.paymentMethods.map((method) => [method.code, method.journal]));
   const employees = new Map(config.employees.map((employee) => [employee.id, employee.name]));
-  const blob = await writeXlsxFile(buildOdooRows(closed.invoices, journals, employees, config.shippingCode)).toBlob();
+  const shippingCode = closed.invoices.some((invoice) => invoice.shipping > 0)
+    ? await currentShippingCode(config.shippingCode)
+    : config.shippingCode;
+  const blob = await writeXlsxFile(buildOdooRows(closed.invoices, journals, employees, shippingCode)).toBlob();
   return { blob, fileName: `${closingFileStem(config, closed.batch)}.xlsx` };
 }
 
